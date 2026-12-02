@@ -15,7 +15,6 @@ from crud import (
     delete_static_route,
 )
 
-
 def load_devices():
     """Load device inventory from devices.yaml."""
     yaml_path = Path(__file__).parent / "devices.yaml"
@@ -285,7 +284,10 @@ def main():
     devices = load_devices()
 
     while True:
-        print("\n===== NETWORK AUTOMATION =====")
+        print("""
+==========================================================================================
+=================================== NETWORK AUTOMATION ===================================
+==========================================================================================""")
         print("1. Read")
         print("2. Create")
         print("3. Update")
