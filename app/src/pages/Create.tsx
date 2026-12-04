@@ -3,12 +3,41 @@ import {
     Router,
     Route,
     Play,
+    LoaderCircle,
 } from "lucide-react";
+import { isAxiosError } from "axios";
 
+import api from "../api/axios";
 import { devices } from "../data/devices";
 import type { Device } from "../types/device";
 
 type CreateOperation = "loopback" | "static-route";
+
+export type CreateResponse = {
+    success: boolean;
+    device: string;
+    operation: string;
+    message: string;
+    output: string;
+};
+
+export type CreateInputs = {
+    device: string;
+    operation: CreateOperation | null;
+    loopbackNumber: string;
+    loopbackIp: string;
+    loopbackMask: string;
+    network: string;
+    subnetMask: string;
+    nextHop: string;
+};
+
+type CreateProps = {
+    savedInputs: CreateInputs;
+    onInputsChange: (inputs: CreateInputs) => void;
+    savedResult: CreateResponse | null;
+    onResultChange: (result: CreateResponse | null) => void;
+};
 
 const operations = [
     {
@@ -25,24 +54,62 @@ const operations = [
     },
 ];
 
-export default function Create() {
-    const [selectedDevice, setSelectedDevice] = useState<Device>(devices[0]);
+export default function Create({
+    savedInputs,
+    onInputsChange,
+    savedResult,
+    onResultChange,
+}: CreateProps) {
+    const [selectedDevice, setSelectedDevice] = useState<Device>(
+        devices.find((d) => d.name === savedInputs.device) || devices[0]
+    );
+
     const [selectedOperation, setSelectedOperation] =
-        useState<CreateOperation | null>(null);
+        useState<CreateOperation | null>(savedInputs.operation);
 
     // Loopback fields
-    const [loopbackNumber, setLoopbackNumber] = useState("");
-    const [loopbackIp, setLoopbackIp] = useState("");
-    const [loopbackMask, setLoopbackMask] = useState("");
+    const [loopbackNumber, setLoopbackNumber] = useState(
+        savedInputs.loopbackNumber
+    );
+    const [loopbackIp, setLoopbackIp] = useState(savedInputs.loopbackIp);
+    const [loopbackMask, setLoopbackMask] = useState(savedInputs.loopbackMask);
 
     // Static route fields
-    const [network, setNetwork] = useState("");
-    const [subnetMask, setSubnetMask] = useState("");
-    const [nextHop, setNextHop] = useState("");
+    const [network, setNetwork] = useState(savedInputs.network);
+    const [subnetMask, setSubnetMask] = useState(savedInputs.subnetMask);
+    const [nextHop, setNextHop] = useState(savedInputs.nextHop);
 
-    // Reference for detecting clicks outside the operation area
+    // API result states
+    const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
+
     const operationRef = useRef<HTMLDivElement>(null);
 
+    // Save input values whenever they change.
+    useEffect(() => {
+        onInputsChange({
+            device: selectedDevice.name,
+            operation: selectedOperation,
+            loopbackNumber,
+            loopbackIp,
+            loopbackMask,
+            network,
+            subnetMask,
+            nextHop,
+        });
+    }, [
+        selectedDevice,
+        selectedOperation,
+        loopbackNumber,
+        loopbackIp,
+        loopbackMask,
+        network,
+        subnetMask,
+        nextHop,
+        onInputsChange,
+    ]);
+
+    // Detect clicks outside the operation area.
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (
@@ -53,27 +120,83 @@ export default function Create() {
             }
         };
 
-        document.addEventListener("mousedown", handleClickOutside);
+        document.addEventListener("click", handleClickOutside);
 
         return () => {
-            document.removeEventListener("mousedown", handleClickOutside);
+            document.removeEventListener("click", handleClickOutside);
         };
     }, []);
 
-    const handleCreate = () => {
-        if (!selectedOperation) return;
+    // Send the selected Create operation to Flask.
+    const handleCreate = async () => {
+        if (!selectedOperation || loading) return;
 
-        // We'll connect this to the Flask API later.
-        console.log({
+        let payload: Record<string, string> = {
             device: selectedDevice.name,
             operation: selectedOperation,
-            loopbackNumber,
-            loopbackIp,
-            loopbackMask,
-            network,
-            subnetMask,
-            nextHop,
-        });
+        };
+
+        if (selectedOperation === "loopback") {
+            if (!loopbackNumber || !loopbackIp.trim() || !loopbackMask.trim()) {
+                setError("Please fill in all Loopback fields.");
+                return;
+            }
+
+            payload = {
+                ...payload,
+                loopbackNumber,
+                ipAddress: loopbackIp.trim(),
+                subnetMask: loopbackMask.trim(),
+            };
+        } else {
+            if (!network.trim() || !subnetMask.trim() || !nextHop.trim()) {
+                setError("Please fill in all Static Route fields.");
+                return;
+            }
+
+            payload = {
+                ...payload,
+                network: network.trim(),
+                subnetMask: subnetMask.trim(),
+                nextHop: nextHop.trim(),
+            };
+        }
+
+        setLoading(true);
+        setError("");
+
+        try {
+            const response = await api.post<CreateResponse>(
+                "/create",
+                payload
+            );
+
+            onResultChange(response.data);
+
+        } catch (err: unknown) {
+            console.error("Create operation failed:", err);
+
+            if (isAxiosError<CreateResponse>(err)) {
+                const responseData = err.response?.data;
+
+                if (responseData) {
+                    onResultChange(responseData);
+                    setError(
+                        responseData.message ||
+                        "Create operation failed."
+                    );
+                } else {
+                    setError(
+                        err.message ||
+                        "Unable to communicate with the Flask API."
+                    );
+                }
+            } else {
+                setError("An unexpected error occurred.");
+            }
+        } finally {
+            setLoading(false);
+        }
     };
 
     const inputClass =
@@ -99,12 +222,16 @@ export default function Create() {
 
                 <select
                     value={selectedDevice.name}
+                    disabled={loading}
                     onChange={(e) => {
                         const device = devices.find(
                             (d) => d.name === e.target.value
                         );
 
-                        if (device) setSelectedDevice(device);
+                        if (device) {
+                            setSelectedDevice(device);
+                            setError("");
+                        }
                     }}
                     className="mt-4 w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
                 >
@@ -137,16 +264,18 @@ export default function Create() {
                             return (
                                 <button
                                     key={operation.id}
-                                    onClick={() =>
+                                    disabled={loading}
+                                    onClick={() => {
                                         setSelectedOperation((current) =>
                                             current === operation.id
                                                 ? null
                                                 : operation.id
-                                        )
-                                    }
+                                        );
+                                        setError("");
+                                    }}
                                     className={`cursor-pointer rounded-xl border p-5 text-left transition ${isSelected
-                                            ? "border-blue-500 bg-blue-50 dark:border-blue-500 dark:bg-blue-950/40"
-                                            : "border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800"
+                                        ? "border-blue-500 bg-blue-50 dark:border-blue-500 dark:bg-blue-950/40"
+                                        : "border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800"
                                         }`}
                                 >
                                     <div className="flex items-start gap-3">
@@ -188,7 +317,12 @@ export default function Create() {
                                         type="text"
                                         inputMode="numeric"
                                         value={loopbackNumber}
-                                        onChange={(e) => setLoopbackNumber(e.target.value.replace(/\D/g, ""))}
+                                        disabled={loading}
+                                        onChange={(e) =>
+                                            setLoopbackNumber(
+                                                e.target.value.replace(/\D/g, "")
+                                            )
+                                        }
                                         placeholder="e.g. 10"
                                         className={inputClass}
                                     />
@@ -200,6 +334,7 @@ export default function Create() {
                                     </label>
                                     <input
                                         value={loopbackIp}
+                                        disabled={loading}
                                         onChange={(e) =>
                                             setLoopbackIp(e.target.value)
                                         }
@@ -214,6 +349,7 @@ export default function Create() {
                                     </label>
                                     <input
                                         value={loopbackMask}
+                                        disabled={loading}
                                         onChange={(e) =>
                                             setLoopbackMask(e.target.value)
                                         }
@@ -230,6 +366,7 @@ export default function Create() {
                                     </label>
                                     <input
                                         value={network}
+                                        disabled={loading}
                                         onChange={(e) =>
                                             setNetwork(e.target.value)
                                         }
@@ -244,6 +381,7 @@ export default function Create() {
                                     </label>
                                     <input
                                         value={subnetMask}
+                                        disabled={loading}
                                         onChange={(e) =>
                                             setSubnetMask(e.target.value)
                                         }
@@ -258,6 +396,7 @@ export default function Create() {
                                     </label>
                                     <input
                                         value={nextHop}
+                                        disabled={loading}
                                         onChange={(e) =>
                                             setNextHop(e.target.value)
                                         }
@@ -274,12 +413,20 @@ export default function Create() {
             {/* Execute button */}
             <div className="flex justify-end">
                 <button
-                    onClick={handleCreate}
-                    disabled={!selectedOperation}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        handleCreate();
+                    }}
+                    disabled={!selectedOperation || loading}
                     className="flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                    <Play size={16} />
-                    Run Create Operation
+                    {loading ? (
+                        <LoaderCircle size={16} className="animate-spin" />
+                    ) : (
+                        <Play size={16} />
+                    )}
+
+                    {loading ? "Executing..." : "Run Create Operation"}
                 </button>
             </div>
 
@@ -293,21 +440,54 @@ export default function Create() {
                 </div>
 
                 <div className="p-5">
-                    {!selectedOperation ? (
+
+                    {/* Initial state */}
+                    {!savedResult && !error && !loading && (
                         <div className="py-8 text-center text-sm text-slate-400">
-                            Select a create operation to get started.
+                            Select a Create operation to get started.
                         </div>
-                    ) : (
-                        <div className="rounded-lg bg-slate-100 p-4 dark:bg-slate-950">
-                            <p className="text-sm font-medium">
-                                {selectedDevice.name} —{" "}
-                                {operations.find(
-                                    (op) => op.id === selectedOperation
-                                )?.title}
-                            </p>
-                            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                                Ready to execute. Backend integration is coming next.
-                            </p>
+                    )}
+
+                    {/* Loading state */}
+                    {loading && (
+                        <div className="flex items-center justify-center gap-3 py-8 text-sm text-blue-600 dark:text-blue-400">
+                            <LoaderCircle size={20} className="animate-spin" />
+                            Connecting to {selectedDevice.name}...
+                        </div>
+                    )}
+
+                    {/* Error state */}
+                    {error && (
+                        <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-400">
+                            <p className="font-semibold">Operation Failed</p>
+                            <p className="mt-1">{error}</p>
+                        </div>
+                    )}
+
+                    {/* Successful result */}
+                    {savedResult && !loading && (
+                        <div className="space-y-3">
+                            <div>
+                                <p className="text-sm font-medium">
+                                    {savedResult.device} —{" "}
+                                    {operations.find(
+                                        (op) => op.id === savedResult.operation
+                                    )?.title}
+                                </p>
+
+                                <p className={`mt-1 text-xs ${savedResult.success
+                                    ? "text-green-600 dark:text-green-400"
+                                    : "text-red-600 dark:text-red-400"
+                                    }`}>
+                                    {savedResult.message}
+                                </p>
+                            </div>
+
+                            {savedResult.output && (
+                                <pre className="max-h-[500px] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-100 p-4 font-mono text-xs leading-relaxed text-slate-800 dark:bg-slate-950 dark:text-slate-200">
+                                    {savedResult.output}
+                                </pre>
+                            )}
                         </div>
                     )}
                 </div>

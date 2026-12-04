@@ -7,6 +7,8 @@ from netmiko.exceptions import (
     NetmikoTimeoutException,
 )
 
+import ipaddress
+
 
 def connect_device(device):
     """Connect to a device using details from the YAML inventory."""
@@ -119,8 +121,9 @@ def create_loopback(device, loopback_number, ip_address, subnet_mask):
         )
 
         if existing.strip():
-            print(f"{interface_name} already exists on {device['name']}.")
-            return
+            message = f"{interface_name} already exists on {device['name']}."
+            print(message)
+            return {"success": False, "message": message, "output": existing}
 
         commands = [
             f"interface {interface_name}",
@@ -140,20 +143,37 @@ def create_loopback(device, loopback_number, ip_address, subnet_mask):
         print(output)
 
         if output.strip():
-            print(f"{interface_name} created successfully.")
+            message = f"{interface_name} created successfully."
+            print(message)
+            return {
+                "success": True,
+                "message": message,
+                "output": output,
+            }
         else:
-            print(f"Could not verify {interface_name}.")
-
+            message = f"Could not verify {interface_name}."
+            print(message)
+            return {
+                "success": False,
+                "message": message,
+                "output": output,
+            }
     except NetmikoTimeoutException as error:
-        print(f"Connection timed out: {device['name']}")
+        message = f"Connection timed out: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except NetmikoAuthenticationException as error:
-        print(f"Authentication failed: {device['name']}")
+        message = f"Authentication failed: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except Exception as error:
-        print(f"Create Loopback error on {device['name']}: {error}")
+        message = f"Create Loopback error on {device['name']}: {error}"
+        print(message)
+        return {"success": False, "message": message, "output": ""}
 
     finally:
         if connection:
@@ -177,33 +197,58 @@ def create_static_route(device, network, subnet_mask, next_hop):
         )
 
         if existing.strip():
-            print(f"Static route already exists on {device['name']}.")
-            return
+            message = f"Static route already exists on {device['name']}."
+            print(message)
+            return {
+                "success": False,
+                "message": message,
+                "output": existing,
+            }
 
         connection.send_config_set([route_command])
         connection.save_config()
 
-        # Verify the route in the routing table.
-        output = connection.send_command(f"show ip route {network}")
+        # TODO Verify the route in the routing table.
+        # output = connection.send_command(f"show ip route {network}")
 
-        print(f"\n--- Verification: {device['name']} ---")
-        print(output)
+        # Verify the configured route, even if its next hop is not reachable.
+        output = connection.send_command(
+            f"show running-config | include {route_command}"
+        )
 
-        if network in output:
-            print("Static route created successfully.")
-        else:
-            print("Could not verify the static route in the routing table.")
+        if output.strip():
+            message = "Static route created successfully."
+            print(message)
+            return {
+                "success": True,
+                "message": message,
+                "output": output,
+            }
 
+        message = "Could not verify the static route in the running configuration."
+        print(message)
+        return {
+            "success": False,
+            "message": message,
+            "output": output,
+        }
+        
     except NetmikoTimeoutException as error:
-        print(f"Connection timed out: {device['name']}")
+        message = f"Connection timed out: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except NetmikoAuthenticationException as error:
-        print(f"Authentication failed: {device['name']}")
+        message = f"Authentication failed: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except Exception as error:
-        print(f"Create static route error on {device['name']}: {error}")
+        message = f"Create static route error on {device['name']}: {error}"
+        print(message)
+        return {"success": False, "message": message, "output": ""}
 
     finally:
         if connection:
@@ -226,8 +271,13 @@ def update_loopback_ip(device, loopback_number, ip_address, subnet_mask):
         )
 
         if not existing.strip():
-            print(f"{interface_name} does not exist on {device['name']}.")
-            return
+            message = f"{interface_name} does not exist on {device['name']}."
+            print(message)
+            return {
+                "success": False,
+                "message": message,
+                "output": existing,
+            }
 
         commands = [
             f"interface {interface_name}",
@@ -244,17 +294,40 @@ def update_loopback_ip(device, loopback_number, ip_address, subnet_mask):
 
         print(f"\n--- Verification: {device['name']} ---")
         print(output)
+        
+        if output.strip():
+            message = f"{interface_name} updated successfully."
+            print(message)
+            return {
+                "success": True,
+                "message": message,
+                "output": output,
+            }
+
+        message = f"Could not verify the update of {interface_name}."
+        print(message)
+        return {
+            "success": False,
+            "message": message,
+            "output": output,
+        }
 
     except NetmikoTimeoutException as error:
-        print(f"Connection timed out: {device['name']}")
+        message = f"Connection timed out: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except NetmikoAuthenticationException as error:
-        print(f"Authentication failed: {device['name']}")
+        message = f"Authentication failed: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except Exception as error:
-        print(f"Update IP error on {device['name']}: {error}")
+        message = f"Update IP error on {device['name']}: {error}"
+        print(message)
+        return {"success": False, "message": message, "output": ""}
 
     finally:
         if connection:
@@ -275,8 +348,9 @@ def update_interface_state(device, interface_name, state):
         elif state == "no shutdown":
             command = "no shutdown"
         else:
-            print("Invalid interface state.")
-            return
+            message = "Invalid interface state."
+            print(message)
+            return {"success": False, "message": message, "output": ""}
 
         commands = [
             f"interface {interface_name}",
@@ -292,17 +366,40 @@ def update_interface_state(device, interface_name, state):
 
         print(f"\n--- Verification: {device['name']} ---")
         print(output)
+        
+        if output.strip():
+            message = f"{interface_name} updated successfully."
+            print(message)
+            return {
+                "success": True,
+                "message": message,
+                "output": output,
+            }
+
+        message = f"Could not verify the update of {interface_name}."
+        print(message)
+        return {
+            "success": False,
+            "message": message,
+            "output": output,
+        }
 
     except NetmikoTimeoutException as error:
-        print(f"Connection timed out: {device['name']}")
+        message = f"Connection timed out: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except NetmikoAuthenticationException as error:
-        print(f"Authentication failed: {device['name']}")
+        message = f"Authentication failed: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except Exception as error:
-        print(f"Update interface state error on {device['name']}: {error}")
+        message = f"Update interface state error on {device['name']}: {error}"
+        print(message)
+        return {"success": False, "message": message, "output": ""}
 
     finally:
         if connection:
@@ -325,8 +422,14 @@ def delete_loopback(device, loopback_number):
         )
 
         if not existing.strip():
-            print(f"{interface_name} does not exist on {device['name']}.")
-            return
+            message = f"{interface_name} does not exist on {device['name']}."
+            print(message)
+
+            return {
+                "success": False,
+                "message": message,
+                "output": existing,
+            }
 
         connection.send_config_set([f"no interface {interface_name}"])
 
@@ -338,23 +441,43 @@ def delete_loopback(device, loopback_number):
         )
 
         print(f"\n--- Verification: {device['name']} ---")
-
+        print(output)
+        
         if not output.strip():
-            print(f"{interface_name} deleted successfully.")
-        else:
-            print(output)
-            print(f"Could not verify deletion of {interface_name}.")
+            message = f"{interface_name} deleted successfully."
+            print(message)
+
+            return {
+                "success": True,
+                "message": message,
+                "output": output,
+            }
+
+        message = f"Could not verify deletion of {interface_name}."
+        print(message)
+
+        return {
+            "success": False,
+            "message": message,
+            "output": output,
+        }
 
     except NetmikoTimeoutException as error:
-        print(f"Connection timed out: {device['name']}")
+        message = f"Connection timed out: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except NetmikoAuthenticationException as error:
-        print(f"Authentication failed: {device['name']}")
+        message = f"Authentication failed: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except Exception as error:
-        print(f"Delete Loopback error on {device['name']}: {error}")
+        message = f"Delete Loopback error on {device['name']}: {error}"
+        print(message)
+        return {"success": False, "message": message, "output": ""}
 
     finally:
         if connection:
@@ -378,8 +501,14 @@ def delete_static_route(device, network, subnet_mask, next_hop):
         )
 
         if not existing.strip():
-            print(f"Static route does not exist on {device['name']}.")
-            return
+            message = f"Static route does not exist on {device['name']}."
+            print(message)
+
+            return {
+                "success": False,
+                "message": message,
+                "output": existing,
+            }
 
         connection.send_config_set([f"no {route_command}"])
 
@@ -391,23 +520,43 @@ def delete_static_route(device, network, subnet_mask, next_hop):
         )
 
         print(f"\n--- Verification: {device['name']} ---")
+        print(output)
 
         if not output.strip():
-            print("Static route deleted successfully.")
-        else:
-            print(output)
-            print("Could not verify deletion of the static route.")
+            message = "Static route deleted successfully."
+            print(message)
+
+            return {
+                "success": True,
+                "message": message,
+                "output": output,
+            }
+
+        message = "Could not verify deletion of the static route."
+        print(message)
+
+        return {
+            "success": False,
+            "message": message,
+            "output": output,
+        }
 
     except NetmikoTimeoutException as error:
-        print(f"Connection timed out: {device['name']}")
+        message = f"Connection timed out: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except NetmikoAuthenticationException as error:
-        print(f"Authentication failed: {device['name']}")
+        message = f"Authentication failed: {device['name']}"
+        print(message)
         print(f"Details: {error!r}")
+        return {"success": False, "message": message, "output": ""}
 
     except Exception as error:
-        print(f"Delete static route error on {device['name']}: {error}")
+        message = f"Delete static route error on {device['name']}: {error}"
+        print(message)
+        return {"success": False, "message": message, "output": ""}
 
     finally:
         if connection:

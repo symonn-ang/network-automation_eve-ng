@@ -99,7 +99,6 @@ export default function Read({ result, onResultChange }: ReadProps) {
 
     setLoading(true);
     setError("");
-    onResultChange(null);
 
     try {
       const response = await api.post<ReadResponse>("/read", {
@@ -153,8 +152,6 @@ export default function Read({ result, onResultChange }: ReadProps) {
 
             if (device) {
               setSelectedDevice(device);
-              setSelectedOperation(null);
-              onResultChange(null);
               setError("");
             }
           }}
@@ -197,7 +194,6 @@ export default function Read({ result, onResultChange }: ReadProps) {
                         ? null
                         : operation.id
                     );
-                    onResultChange(null);
                     setError("");
                   }}
                   className={`cursor-pointer rounded-xl border p-5 text-left transition ${isSelected

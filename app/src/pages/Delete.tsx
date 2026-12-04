@@ -3,12 +3,39 @@ import {
     Router,
     Route,
     Play,
+    LoaderCircle,
 } from "lucide-react";
+import { isAxiosError } from "axios";
 
+import api from "../api/axios";
 import { devices } from "../data/devices";
 import type { Device } from "../types/device";
 
-type DeleteOperation = "loopback" | "static-route";
+export type DeleteOperation = "loopback" | "static-route";
+
+export type DeleteInputs = {
+    device: string;
+    operation: DeleteOperation | null;
+    loopbackNumber: string;
+    network: string;
+    subnetMask: string;
+    nextHop: string;
+};
+
+export type DeleteResponse = {
+    success: boolean;
+    device: string;
+    operation: string;
+    message: string;
+    output: string;
+};
+
+type DeleteProps = {
+    savedInputs: DeleteInputs;
+    onInputsChange: (inputs: DeleteInputs) => void;
+    savedResult: DeleteResponse | null;
+    onResultChange: (result: DeleteResponse | null) => void;
+};
 
 const operations = [
     {
@@ -25,21 +52,29 @@ const operations = [
     },
 ];
 
-export default function Delete() {
-    const [selectedDevice, setSelectedDevice] = useState<Device>(devices[0]);
-    const [selectedOperation, setSelectedOperation] =
-        useState<DeleteOperation | null>(null);
+export default function Delete({
+    savedInputs,
+    onInputsChange,
+    savedResult,
+    onResultChange,
+}: DeleteProps) {
+    const [loading, setLoading] = useState(false);
+    const [error, setError] = useState("");
 
-    // Loopback fields
-    const [loopbackNumber, setLoopbackNumber] = useState("");
-
-    // Static route fields
-    const [network, setNetwork] = useState("");
-    const [subnetMask, setSubnetMask] = useState("");
-    const [nextHop, setNextHop] = useState("");
-
-    // Reference for detecting clicks outside the operation area
     const operationRef = useRef<HTMLDivElement>(null);
+
+    const selectedDevice: Device =
+        devices.find((device) => device.name === savedInputs.device) ??
+        devices[0];
+
+    const selectedOperation = savedInputs.operation;
+
+    const updateInputs = (updates: Partial<DeleteInputs>) => {
+        onInputsChange({
+            ...savedInputs,
+            ...updates,
+        });
+    };
 
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
@@ -47,7 +82,7 @@ export default function Delete() {
                 operationRef.current &&
                 !operationRef.current.contains(event.target as Node)
             ) {
-                setSelectedOperation(null);
+                updateInputs({ operation: null });
             }
         };
 
@@ -56,20 +91,51 @@ export default function Delete() {
         return () => {
             document.removeEventListener("click", handleClickOutside);
         };
-    }, []);
+    }, [savedInputs, onInputsChange]);
 
-    const handleDelete = () => {
-        if (!selectedOperation) return;
+    const handleDelete = async () => {
+        if (!selectedOperation || loading) return;
 
-        // We'll connect this to the Flask API later.
-        console.log({
-            device: selectedDevice.name,
-            operation: selectedOperation,
-            loopbackNumber,
-            network,
-            subnetMask,
-            nextHop,
-        });
+        setLoading(true);
+        setError("");
+
+        try {
+            let payload;
+
+            if (selectedOperation === "loopback") {
+                payload = {
+                    device: selectedDevice.name,
+                    operation: "loopback",
+                    loopbackNumber: savedInputs.loopbackNumber,
+                };
+            } else {
+                payload = {
+                    device: selectedDevice.name,
+                    operation: "static-route",
+                    network: savedInputs.network,
+                    subnetMask: savedInputs.subnetMask,
+                    nextHop: savedInputs.nextHop,
+                };
+            }
+
+            const response = await api.post<DeleteResponse>(
+                "/delete",
+                payload
+            );
+
+            onResultChange(response.data);
+        } catch (err) {
+            if (isAxiosError<{ message?: string }>(err)) {
+                setError(
+                    err.response?.data?.message ??
+                    "Unable to complete the Delete operation. Please check your connection."
+                );
+            } else {
+                setError("An unexpected error occurred.");
+            }
+        } finally {
+            setLoading(false);
+        }
     };
 
     const inputClass =
@@ -96,14 +162,10 @@ export default function Delete() {
                 <select
                     value={selectedDevice.name}
                     onChange={(e) => {
-                        const device = devices.find(
-                            (d) => d.name === e.target.value
-                        );
-
-                        if (device) {
-                            setSelectedDevice(device);
-                            setSelectedOperation(null);
-                        }
+                        updateInputs({
+                            device: e.target.value,
+                            operation: null,
+                        });
                     }}
                     className="mt-4 w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
                 >
@@ -137,17 +199,17 @@ export default function Delete() {
                                 <button
                                     key={operation.id}
                                     onClick={() =>
-                                        setSelectedOperation((current) =>
-                                            current === operation.id
-                                                ? null
-                                                : operation.id
-                                        )
+                                        updateInputs({
+                                            operation:
+                                                selectedOperation === operation.id
+                                                    ? null
+                                                    : operation.id,
+                                        })
                                     }
-                                    className={`cursor-pointer rounded-xl border p-5 text-left transition ${
-                                        isSelected
+                                    className={`cursor-pointer rounded-xl border p-5 text-left transition ${isSelected
                                             ? "border-blue-500 bg-blue-50 dark:border-blue-500 dark:bg-blue-950/40"
                                             : "border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800"
-                                    }`}
+                                        }`}
                                 >
                                     <div className="flex items-start gap-3">
                                         <div className="rounded-lg bg-blue-100 p-2 text-blue-600 dark:bg-blue-950 dark:text-blue-400">
@@ -186,11 +248,11 @@ export default function Delete() {
                                 <input
                                     type="text"
                                     inputMode="numeric"
-                                    value={loopbackNumber}
+                                    value={savedInputs.loopbackNumber}
                                     onChange={(e) =>
-                                        setLoopbackNumber(
-                                            e.target.value.replace(/\D/g, "")
-                                        )
+                                        updateInputs({
+                                            loopbackNumber: e.target.value.replace(/\D/g, ""),
+                                        })
                                     }
                                     placeholder="e.g. 10"
                                     className={inputClass}
@@ -203,9 +265,9 @@ export default function Delete() {
                                         Destination Network
                                     </label>
                                     <input
-                                        value={network}
+                                        value={savedInputs.network}
                                         onChange={(e) =>
-                                            setNetwork(e.target.value)
+                                            updateInputs({ network: e.target.value })
                                         }
                                         placeholder="e.g. 192.168.10.0"
                                         className={inputClass}
@@ -217,9 +279,9 @@ export default function Delete() {
                                         Subnet Mask
                                     </label>
                                     <input
-                                        value={subnetMask}
+                                        value={savedInputs.subnetMask}
                                         onChange={(e) =>
-                                            setSubnetMask(e.target.value)
+                                            updateInputs({ subnetMask: e.target.value })
                                         }
                                         placeholder="e.g. 255.255.255.0"
                                         className={inputClass}
@@ -231,9 +293,9 @@ export default function Delete() {
                                         Next Hop IP
                                     </label>
                                     <input
-                                        value={nextHop}
+                                        value={savedInputs.nextHop}
                                         onChange={(e) =>
-                                            setNextHop(e.target.value)
+                                            updateInputs({ nextHop: e.target.value })
                                         }
                                         placeholder="e.g. 192.168.56.1"
                                         className={inputClass}
@@ -247,12 +309,19 @@ export default function Delete() {
                 {/* Execute button */}
                 <div className="mt-6 flex justify-end">
                     <button
-                        onClick={handleDelete}
-                        disabled={!selectedOperation}
+                        onClick={(event) => {
+                            event.stopPropagation();
+                            handleDelete();
+                        }}
+                        disabled={!selectedOperation || loading}
                         className="flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                     >
-                        <Play size={16} />
-                        Run Delete Operation
+                        {loading ? (
+                            <LoaderCircle size={16} className="animate-spin" />
+                        ) : (
+                            <Play size={16} />
+                        )}
+                        {loading ? "Deleting..." : "Run Delete Operation"}
                     </button>
                 </div>
             </div>
@@ -267,21 +336,42 @@ export default function Delete() {
                 </div>
 
                 <div className="p-5">
-                    {!selectedOperation ? (
+                    {loading ? (
+                        <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
+                            <LoaderCircle size={18} className="animate-spin" />
+                            Executing Delete operation...
+                        </div>
+                    ) : error ? (
+                        <div className="rounded-lg bg-red-50 p-4 dark:bg-red-950/30">
+                            <p className="font-medium text-red-600 dark:text-red-400">
+                                Operation Failed
+                            </p>
+                            <p className="mt-2 text-sm text-red-600 dark:text-red-400">
+                                {error}
+                            </p>
+                        </div>
+                    ) : savedResult ? (
+                        <div className="rounded-lg bg-slate-100 p-4 dark:bg-slate-950">
+                            <p className={`text-sm font-medium ${savedResult.success
+                                    ? "text-green-600 dark:text-green-400"
+                                    : "text-red-600 dark:text-red-400"
+                                }`}>
+                                {savedResult.device} — {savedResult.message}
+                            </p>
+
+                            {savedResult.output && (
+                                <pre className="mt-3 overflow-x-auto whitespace-pre-wrap text-xs text-slate-700 dark:text-slate-300">
+                                    {savedResult.output}
+                                </pre>
+                            )}
+                        </div>
+                    ) : !selectedOperation ? (
                         <div className="py-8 text-center text-sm text-slate-400">
                             Select a delete operation to get started.
                         </div>
                     ) : (
-                        <div className="rounded-lg bg-slate-100 p-4 dark:bg-slate-950">
-                            <p className="text-sm font-medium">
-                                {selectedDevice.name} —{" "}
-                                {operations.find(
-                                    (op) => op.id === selectedOperation
-                                )?.title}
-                            </p>
-                            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                                Ready to execute. Backend integration is coming next.
-                            </p>
+                        <div className="py-8 text-center text-sm text-slate-400">
+                            Select a delete operation to get started.
                         </div>
                     )}
                 </div>

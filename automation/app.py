@@ -1,6 +1,6 @@
-
 from pathlib import Path
-
+import ipaddress
+import re
 import yaml
 from flask import Flask, jsonify, request
 from flask_cors import CORS
@@ -10,6 +10,12 @@ from crud import (
     read_routing_table,
     read_vlan_database,
     backup_running_config,
+    create_loopback,
+    create_static_route,
+    update_loopback_ip,
+    update_interface_state,
+    delete_loopback,
+    delete_static_route,
 )
 
 app = Flask(__name__)
@@ -31,18 +37,12 @@ def find_device(device_name):
     """Find a device using its name."""
     devices = load_devices()
 
-    return next(
-        (device for device in devices if device["name"] == device_name),
-        None
-    )
+    return next((device for device in devices if device["name"] == device_name), None)
 
 
 @app.route("/api/health", methods=["GET"])
 def health():
-    return jsonify({
-        "success": True,
-        "message": "Network Automation API is running!"
-    })
+    return jsonify({"success": True, "message": "Network Automation API is running!"})
 
 
 @app.route("/api/devices", methods=["GET"])
@@ -59,14 +59,74 @@ def get_devices():
         for device in devices
     ]
 
-    return jsonify({
-        "success": True,
-        "devices": safe_devices
-    })
+    return jsonify({"success": True, "devices": safe_devices})
 
 
 @app.route("/api/read", methods=["POST"])
 def read_operation():
+    data = request.get_json(silent=True) or {}
+
+    device_name = data.get("device")
+    operation = data.get("operation")
+
+    if not device_name or not operation:
+        return jsonify(
+            {"success": False, "message": "Device and operation are required."}
+        ), 400
+
+    device = find_device(device_name)
+
+    if not device:
+        return jsonify(
+            {"success": False, "message": f"Device '{device_name}' was not found."}
+        ), 404
+
+    read_operations = {
+        "interfaces": read_interface_status,
+        "routing": read_routing_table,
+        "vlans": read_vlan_database,
+        "backup": backup_running_config,
+    }
+
+    if operation not in read_operations:
+        return jsonify({"success": False, "message": "Invalid Read operation."}), 400
+
+    if operation == "vlans" and device.get("role") != "switch":
+        return jsonify(
+            {
+                "success": False,
+                "message": "VLAN database is only available for switches.",
+            }
+        ), 400
+
+    try:
+        output = read_operations[operation](device)
+
+        if output is None:
+            return jsonify(
+                {
+                    "success": False,
+                    "message": "The operation failed. Check the Flask terminal for details.",
+                }
+            ), 500
+
+        return jsonify(
+            {
+                "success": True,
+                "device": device_name,
+                "operation": operation,
+                "output": output,
+            }
+        )
+
+    except Exception as error:
+        app.logger.exception("Read operation failed")
+
+        return jsonify({"success": False, "message": str(error)}), 500
+
+
+@app.route("/api/create", methods=["POST"])
+def create_operation():
     data = request.get_json(silent=True) or {}
 
     device_name = data.get("device")
@@ -86,47 +146,318 @@ def read_operation():
             "message": f"Device '{device_name}' was not found."
         }), 404
 
-    read_operations = {
-        "interfaces": read_interface_status,
-        "routing": read_routing_table,
-        "vlans": read_vlan_database,
-        "backup": backup_running_config,
-    }
-
-    if operation not in read_operations:
+    if device.get("role") != "router":
         return jsonify({
             "success": False,
-            "message": "Invalid Read operation."
-        }), 400
-
-    if operation == "vlans" and device.get("role") != "switch":
-        return jsonify({
-            "success": False,
-            "message": "VLAN database is only available for switches."
+            "message": "Create operations are currently available for routers only."
         }), 400
 
     try:
-        output = read_operations[operation](device)
+        if operation == "loopback":
+            loopback_number = data.get("loopbackNumber")
+            ip_address = data.get("ipAddress")
+            subnet_mask = data.get("subnetMask")
 
-        if output is None:
+            if (
+                loopback_number is None
+                or not str(loopback_number).isdigit()
+                or not ip_address
+                or not subnet_mask
+            ):
+                return jsonify({
+                    "success": False,
+                    "message": "Loopback number, IP address, and subnet mask are required."
+                }), 400
+
+            if int(loopback_number) < 0 or int(loopback_number) > 2147483647:
+                return jsonify({
+                    "success": False,
+                    "message": "Loopback number is outside the allowed range."
+                }), 400
+
+            try:
+                ipaddress.IPv4Address(ip_address)
+                ipaddress.IPv4Address(subnet_mask)
+            except ipaddress.AddressValueError:
+                return jsonify({
+                    "success": False,
+                    "message": "Enter a valid IPv4 address and subnet mask."
+                }), 400
+
+            result = create_loopback(
+                device,
+                int(loopback_number),
+                ip_address,
+                subnet_mask,
+            )
+
+        elif operation == "static-route":
+            network = data.get("network")
+            subnet_mask = data.get("subnetMask")
+            next_hop = data.get("nextHop")
+
+            if not network or not subnet_mask or not next_hop:
+                return jsonify({
+                    "success": False,
+                    "message": "Destination network, subnet mask, and next hop are required."
+                }), 400
+
+            try:
+                ipaddress.IPv4Address(network)
+                ipaddress.IPv4Address(subnet_mask)
+                ipaddress.IPv4Address(next_hop)
+            except ipaddress.AddressValueError:
+                return jsonify({
+                    "success": False,
+                    "message": "Enter valid IPv4 addresses for the network, subnet mask, and next hop."
+                }), 400
+
+            result = create_static_route(
+                device,
+                network,
+                subnet_mask,
+                next_hop,
+            )
+
+        else:
             return jsonify({
                 "success": False,
-                "message": "The operation failed. Check the Flask terminal for details."
-            }), 500
+                "message": "Invalid Create operation."
+            }), 400
 
         return jsonify({
-            "success": True,
+            "success": result["success"],
             "device": device_name,
             "operation": operation,
-            "output": output,
-        })
+            "message": result["message"],
+            "output": result["output"],
+        }), (200 if result["success"] else 400)
 
-    except Exception as error:
-        app.logger.exception("Read operation failed")
+    except Exception:
+        app.logger.exception("Create operation failed")
+        return jsonify({
+            "success": False,
+            "message": "An unexpected error occurred while executing the Create operation."
+        }), 500
+
+
+@app.route("/api/update", methods=["POST"])
+def update_operation():
+    data = request.get_json(silent=True) or {}
+
+    device_name = data.get("device")
+    operation = data.get("operation")
+
+    if not device_name or not operation:
+        return jsonify({
+            "success": False,
+            "message": "Device and operation are required."
+        }), 400
+
+    device = find_device(device_name)
+
+    if not device:
+        return jsonify({
+            "success": False,
+            "message": f"Device '{device_name}' was not found."
+        }), 404
+
+    if device.get("role") != "router":
+        return jsonify({
+            "success": False,
+            "message": "Update operations are currently available for routers only."
+        }), 400
+
+    try:
+        if operation == "loopback-ip":
+            loopback_number = data.get("loopbackNumber")
+            ip_address = data.get("ipAddress")
+            subnet_mask = data.get("subnetMask")
+
+            if (
+                loopback_number is None
+                or not str(loopback_number).isdigit()
+                or not ip_address
+                or not subnet_mask
+            ):
+                return jsonify({
+                    "success": False,
+                    "message": "Loopback number, IP address, and subnet mask are required."
+                }), 400
+
+            if int(loopback_number) < 0 or int(loopback_number) > 2147483647:
+                return jsonify({
+                    "success": False,
+                    "message": "Loopback number is outside the allowed range."
+                }), 400
+
+            try:
+                ipaddress.IPv4Address(ip_address)
+                ipaddress.IPv4Address(subnet_mask)
+            except ipaddress.AddressValueError:
+                return jsonify({
+                    "success": False,
+                    "message": "Enter a valid IPv4 address and subnet mask."
+                }), 400
+
+            result = update_loopback_ip(
+                device,
+                int(loopback_number),
+                ip_address,
+                subnet_mask,
+            )
+
+        elif operation == "interface-state":
+            interface_name = data.get("interfaceName")
+            state = data.get("state")
+
+            if not interface_name or state not in ("shutdown", "no shutdown"):
+                return jsonify({
+                    "success": False,
+                    "message": "A valid interface name and state are required."
+                }), 400
+
+            # Only permit ordinary physical and Loopback interfaces.
+            import re
+
+            if not re.fullmatch(
+                r"(?:GigabitEthernet|FastEthernet|Ethernet|Loopback)\d+(?:/\d+)*",
+                interface_name,
+                re.IGNORECASE,
+            ):
+                return jsonify({
+                    "success": False,
+                    "message": "Invalid interface name."
+                }), 400
+
+            result = update_interface_state(
+                device,
+                interface_name,
+                state,
+            )
+
+        else:
+            return jsonify({
+                "success": False,
+                "message": "Invalid Update operation."
+            }), 400
+
+        return jsonify({
+            "success": result["success"],
+            "device": device_name,
+            "operation": operation,
+            "message": result["message"],
+            "output": result["output"],
+        }), (200 if result["success"] else 400)
+
+    except Exception:
+        app.logger.exception("Update operation failed")
+        return jsonify({
+            "success": False,
+            "message": "An unexpected error occurred while executing the Update operation."
+        }), 500
+
+
+@app.route("/api/delete", methods=["POST"])
+def delete_operation():
+    data = request.get_json(silent=True) or {}
+
+    device_name = data.get("device")
+    operation = data.get("operation")
+
+    if not device_name or not operation:
+        return jsonify({
+            "success": False,
+            "message": "Device and operation are required."
+        }), 400
+
+    device = find_device(device_name)
+
+    if not device:
+        return jsonify({
+            "success": False,
+            "message": f"Device '{device_name}' was not found."
+        }), 404
+
+    if device.get("role") != "router":
+        return jsonify({
+            "success": False,
+            "message": "Delete operations are currently available for routers only."
+        }), 400
+
+    try:
+        if operation == "loopback":
+            loopback_number = data.get("loopbackNumber")
+
+            if (
+                loopback_number is None
+                or not str(loopback_number).isdigit()
+            ):
+                return jsonify({
+                    "success": False,
+                    "message": "A valid Loopback number is required."
+                }), 400
+
+            if int(loopback_number) < 0 or int(loopback_number) > 2147483647:
+                return jsonify({
+                    "success": False,
+                    "message": "Loopback number is outside the allowed range."
+                }), 400
+
+            result = delete_loopback(
+                device,
+                int(loopback_number)
+            )
+
+        elif operation == "static-route":
+            network = data.get("network")
+            subnet_mask = data.get("subnetMask")
+            next_hop = data.get("nextHop")
+
+            if not network or not subnet_mask or not next_hop:
+                return jsonify({
+                    "success": False,
+                    "message": "Destination network, subnet mask, and next hop are required."
+                }), 400
+
+            try:
+                ipaddress.IPv4Address(network)
+                ipaddress.IPv4Address(subnet_mask)
+                ipaddress.IPv4Address(next_hop)
+
+            except ipaddress.AddressValueError:
+                return jsonify({
+                    "success": False,
+                    "message": "Enter valid IPv4 addresses for the network, subnet mask, and next hop."
+                }), 400
+
+            result = delete_static_route(
+                device,
+                network,
+                subnet_mask,
+                next_hop
+            )
+
+        else:
+            return jsonify({
+                "success": False,
+                "message": "Invalid Delete operation."
+            }), 400
+
+        return jsonify({
+            "success": result["success"],
+            "device": device_name,
+            "operation": operation,
+            "message": result["message"],
+            "output": result["output"],
+        }), (200 if result["success"] else 400)
+
+    except Exception:
+        app.logger.exception("Delete operation failed")
 
         return jsonify({
             "success": False,
-            "message": str(error)
+            "message": "An unexpected error occurred while executing the Delete operation."
         }), 500
 
 

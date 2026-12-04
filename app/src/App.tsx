@@ -1,4 +1,3 @@
-
 import { useEffect, useState } from "react";
 
 import Sidebar from "./components/layout/Sidebar";
@@ -11,6 +10,48 @@ import Update from "./pages/Update";
 import Delete from "./pages/Delete";
 
 import type { ReadResponse } from "./pages/Read";
+import type {
+  CreateInputs,
+  CreateResponse,
+} from "./pages/Create";
+import type {
+  UpdateInputs,
+  UpdateResponse,
+} from "./pages/Update";
+import type {
+  DeleteInputs,
+  DeleteResponse,
+} from "./pages/Delete";
+
+const emptyCreateInputs: CreateInputs = {
+  device: "R1",
+  operation: null,
+  loopbackNumber: "",
+  loopbackIp: "",
+  loopbackMask: "",
+  network: "",
+  subnetMask: "",
+  nextHop: "",
+};
+
+const emptyUpdateInputs: UpdateInputs = {
+  device: "R1",
+  operation: null,
+  loopbackNumber: "",
+  loopbackIp: "",
+  loopbackMask: "",
+  interfaceName: "",
+  interfaceStatus: "no shutdown",
+};
+
+const emptyDeleteInputs: DeleteInputs = {
+  device: "R1",
+  operation: null,
+  loopbackNumber: "",
+  network: "",
+  subnetMask: "",
+  nextHop: "",
+};
 
 function App() {
   const [activePage, setActivePage] = useState("Overview");
@@ -19,9 +60,29 @@ function App() {
     return localStorage.getItem("theme") === "dark";
   });
 
-  // Stores the most recent successful Read operation.
+  // Stores the most recent Read operation.
   const [lastReadResult, setLastReadResult] =
     useState<ReadResponse | null>(null);
+
+  // Stores Create inputs and results.
+  const [createInputs, setCreateInputs] =
+    useState<CreateInputs>(emptyCreateInputs);
+
+  const [createResult, setCreateResult] =
+    useState<CreateResponse | null>(null);
+
+  // Stores Update inputs and results.
+  const [updateInputs, setUpdateInputs] =
+    useState<UpdateInputs>(emptyUpdateInputs);
+
+  const [updateResult, setUpdateResult] =
+    useState<UpdateResponse | null>(null);
+
+  const [deleteInputs, setDeleteInputs] = 
+    useState<DeleteInputs>(emptyDeleteInputs);
+
+  const [deleteResult, setDeleteResult] = 
+    useState<DeleteResponse | null>(null);
 
   useEffect(() => {
     localStorage.setItem("theme", darkMode ? "dark" : "light");
@@ -57,11 +118,26 @@ function App() {
                 onResultChange={setLastReadResult}
               />
             ) : activePage === "Create" ? (
-              <Create />
+              <Create
+                savedInputs={createInputs}
+                onInputsChange={setCreateInputs}
+                savedResult={createResult}
+                onResultChange={setCreateResult}
+              />
             ) : activePage === "Update" ? (
-              <Update />
+              <Update
+                savedInputs={updateInputs}
+                onInputsChange={setUpdateInputs}
+                savedResult={updateResult}
+                onResultChange={setUpdateResult}
+              />
             ) : activePage === "Delete" ? (
-              <Delete />
+              <Delete 
+                savedInputs={deleteInputs}
+                onInputsChange={setDeleteInputs}
+                savedResult={deleteResult}
+                onResultChange={setDeleteResult}
+              />
             ) : (
               <div className="mx-auto max-w-7xl rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900">
                 <h1 className="text-xl font-bold">{activePage}</h1>

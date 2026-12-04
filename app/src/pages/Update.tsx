@@ -3,12 +3,40 @@ import {
     Router,
     Network,
     Play,
+    LoaderCircle,
 } from "lucide-react";
+import { isAxiosError } from "axios";
 
+import api from "../api/axios";
 import { devices } from "../data/devices";
 import type { Device } from "../types/device";
 
 type UpdateOperation = "loopback" | "interface";
+
+export type UpdateResponse = {
+    success: boolean;
+    device: string;
+    operation: string;
+    message: string;
+    output: string;
+};
+
+export type UpdateInputs = {
+    device: string;
+    operation: UpdateOperation | null;
+    loopbackNumber: string;
+    loopbackIp: string;
+    loopbackMask: string;
+    interfaceName: string;
+    interfaceStatus: "no shutdown" | "shutdown";
+};
+
+type UpdateProps = {
+    savedInputs: UpdateInputs;
+    onInputsChange: (inputs: UpdateInputs) => void;
+    savedResult: UpdateResponse | null;
+    onResultChange: (result: UpdateResponse | null) => void;
+};
 
 const operations = [
     {
@@ -25,24 +53,62 @@ const operations = [
     },
 ];
 
-export default function Update() {
-    const [selectedDevice, setSelectedDevice] = useState<Device>(devices[0]);
+export default function Update({
+    savedInputs,
+    onInputsChange,
+    savedResult,
+    onResultChange,
+}: UpdateProps) {
+    const [selectedDevice, setSelectedDevice] = useState<Device>(
+        devices.find((d) => d.name === savedInputs.device) || devices[0]
+    );
+
     const [selectedOperation, setSelectedOperation] =
-        useState<UpdateOperation | null>(null);
+        useState<UpdateOperation | null>(savedInputs.operation);
 
     // Loopback fields
-    const [loopbackNumber, setLoopbackNumber] = useState("");
-    const [loopbackIp, setLoopbackIp] = useState("");
-    const [loopbackMask, setLoopbackMask] = useState("");
+    const [loopbackNumber, setLoopbackNumber] = useState(
+        savedInputs.loopbackNumber
+    );
+    const [loopbackIp, setLoopbackIp] = useState(savedInputs.loopbackIp);
+    const [loopbackMask, setLoopbackMask] = useState(savedInputs.loopbackMask);
 
     // Interface fields
-    const [interfaceName, setInterfaceName] = useState("");
+    const [interfaceName, setInterfaceName] = useState(
+        savedInputs.interfaceName
+    );
     const [interfaceStatus, setInterfaceStatus] =
-        useState<"no shutdown" | "shutdown">("no shutdown");
+        useState<"no shutdown" | "shutdown">(savedInputs.interfaceStatus);
 
-    // Detect clicks outside the operation area
+    // API result states
+    const [error, setError] = useState("");
+    const [loading, setLoading] = useState(false);
+
     const operationRef = useRef<HTMLDivElement>(null);
 
+    // Save input values whenever they change.
+    useEffect(() => {
+        onInputsChange({
+            device: selectedDevice.name,
+            operation: selectedOperation,
+            loopbackNumber,
+            loopbackIp,
+            loopbackMask,
+            interfaceName,
+            interfaceStatus,
+        });
+    }, [
+        selectedDevice,
+        selectedOperation,
+        loopbackNumber,
+        loopbackIp,
+        loopbackMask,
+        interfaceName,
+        interfaceStatus,
+        onInputsChange,
+    ]);
+
+    // Detect clicks outside the operation area.
     useEffect(() => {
         const handleClickOutside = (event: MouseEvent) => {
             if (
@@ -53,25 +119,83 @@ export default function Update() {
             }
         };
 
-        document.addEventListener("mousedown", handleClickOutside);
+        document.addEventListener("click", handleClickOutside);
 
         return () => {
-            document.removeEventListener("mousedown", handleClickOutside);
+            document.removeEventListener("click", handleClickOutside);
         };
     }, []);
 
-    const handleUpdate = () => {
-        if (!selectedOperation) return;
+    const handleUpdate = async () => {
+        if (!selectedOperation || loading) return;
 
-        console.log({
+        setError("");
+
+        let payload: Record<string, string> = {
             device: selectedDevice.name,
-            operation: selectedOperation,
-            loopbackNumber,
-            loopbackIp,
-            loopbackMask,
-            interfaceName,
-            interfaceStatus,
-        });
+        };
+
+        if (selectedOperation === "loopback") {
+            if (!loopbackNumber || !loopbackIp.trim() || !loopbackMask.trim()) {
+                setError("Please fill in all Loopback fields.");
+                return;
+            }
+
+            payload = {
+                ...payload,
+                operation: "loopback-ip",
+                loopbackNumber,
+                ipAddress: loopbackIp.trim(),
+                subnetMask: loopbackMask.trim(),
+            };
+        }
+
+        if (selectedOperation === "interface") {
+            if (!interfaceName.trim()) {
+                setError("Please enter an interface name.");
+                return;
+            }
+
+            payload = {
+                ...payload,
+                operation: "interface-state",
+                interfaceName: interfaceName.trim(),
+                state: interfaceStatus,
+            };
+        }
+
+        try {
+            setLoading(true);
+
+            const response = await api.post<UpdateResponse>(
+                "/update",
+                payload
+            );
+
+            onResultChange(response.data);
+
+        } catch (err: unknown) {
+            console.error("Update operation failed:", err);
+
+            if (isAxiosError<UpdateResponse>(err)) {
+                const responseData = err.response?.data;
+
+                if (responseData) {
+                    onResultChange(responseData);
+                    setError(
+                        responseData.message || "Update operation failed."
+                    );
+                } else {
+                    setError(
+                        err.message || "Could not connect to the backend."
+                    );
+                }
+            } else {
+                setError("An unexpected error occurred.");
+            }
+        } finally {
+            setLoading(false);
+        }
     };
 
     const inputClass =
@@ -79,7 +203,6 @@ export default function Update() {
 
     return (
         <div className="mx-auto max-w-7xl space-y-6">
-
             {/* Page heading */}
             <div>
                 <h1 className="text-2xl font-bold">Update Operations</h1>
@@ -97,6 +220,7 @@ export default function Update() {
 
                 <select
                     value={selectedDevice.name}
+                    disabled={loading}
                     onChange={(e) => {
                         const device = devices.find(
                             (d) => d.name === e.target.value
@@ -104,7 +228,7 @@ export default function Update() {
 
                         if (device) {
                             setSelectedDevice(device);
-                            setSelectedOperation(null);
+                            setError("");
                         }
                     }}
                     className="mt-4 w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
@@ -119,8 +243,6 @@ export default function Update() {
 
             {/* Operation selection and fields */}
             <div ref={operationRef}>
-
-                {/* Operation selection */}
                 <section>
                     <div className="mb-3">
                         <h2 className="font-semibold">Choose an Operation</h2>
@@ -138,13 +260,15 @@ export default function Update() {
                             return (
                                 <button
                                     key={operation.id}
-                                    onClick={() =>
+                                    disabled={loading}
+                                    onClick={() => {
                                         setSelectedOperation((current) =>
                                             current === operation.id
                                                 ? null
                                                 : operation.id
-                                        )
-                                    }
+                                        );
+                                        setError("");
+                                    }}
                                     className={`cursor-pointer rounded-xl border p-5 text-left transition ${
                                         isSelected
                                             ? "border-blue-500 bg-blue-50 dark:border-blue-500 dark:bg-blue-950/40"
@@ -174,7 +298,6 @@ export default function Update() {
                 {/* Operation fields */}
                 {selectedOperation && (
                     <section className="mt-6 rounded-xl border border-slate-200 bg-white p-5 dark:border-slate-800 dark:bg-slate-900">
-
                         <h2 className="font-semibold">
                             {selectedOperation === "loopback"
                                 ? "Loopback Interface Details"
@@ -183,7 +306,6 @@ export default function Update() {
 
                         {selectedOperation === "loopback" ? (
                             <div className="mt-4 grid gap-4 sm:grid-cols-3">
-
                                 <div>
                                     <label className="text-sm font-medium">
                                         Loopback Number
@@ -192,6 +314,7 @@ export default function Update() {
                                         type="text"
                                         inputMode="numeric"
                                         value={loopbackNumber}
+                                        disabled={loading}
                                         onChange={(e) =>
                                             setLoopbackNumber(
                                                 e.target.value.replace(/\D/g, "")
@@ -208,6 +331,7 @@ export default function Update() {
                                     </label>
                                     <input
                                         value={loopbackIp}
+                                        disabled={loading}
                                         onChange={(e) =>
                                             setLoopbackIp(e.target.value)
                                         }
@@ -222,6 +346,7 @@ export default function Update() {
                                     </label>
                                     <input
                                         value={loopbackMask}
+                                        disabled={loading}
                                         onChange={(e) =>
                                             setLoopbackMask(e.target.value)
                                         }
@@ -229,17 +354,16 @@ export default function Update() {
                                         className={inputClass}
                                     />
                                 </div>
-
                             </div>
                         ) : (
                             <div className="mt-4 grid gap-4 sm:grid-cols-2">
-
                                 <div>
                                     <label className="text-sm font-medium">
                                         Interface Name
                                     </label>
                                     <input
                                         value={interfaceName}
+                                        disabled={loading}
                                         onChange={(e) =>
                                             setInterfaceName(e.target.value)
                                         }
@@ -254,6 +378,7 @@ export default function Update() {
                                     </label>
                                     <select
                                         value={interfaceStatus}
+                                        disabled={loading}
                                         onChange={(e) =>
                                             setInterfaceStatus(
                                                 e.target.value as
@@ -271,7 +396,6 @@ export default function Update() {
                                         </option>
                                     </select>
                                 </div>
-
                             </div>
                         )}
                     </section>
@@ -281,12 +405,19 @@ export default function Update() {
             {/* Execute button */}
             <div className="flex justify-end">
                 <button
-                    onClick={handleUpdate}
-                    disabled={!selectedOperation}
+                    onClick={(event) => {
+                        event.stopPropagation();
+                        handleUpdate();
+                    }}
+                    disabled={!selectedOperation || loading}
                     className="flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
-                    <Play size={16} />
-                    Run Update Operation
+                    {loading ? (
+                        <LoaderCircle size={16} className="animate-spin" />
+                    ) : (
+                        <Play size={16} />
+                    )}
+                    {loading ? "Updating..." : "Run Update Operation"}
                 </button>
             </div>
 
@@ -300,21 +431,49 @@ export default function Update() {
                 </div>
 
                 <div className="p-5">
-                    {!selectedOperation ? (
-                        <div className="py-8 text-center text-sm text-slate-400">
-                            Select an update operation to get started.
+                    {loading ? (
+                        <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
+                            <LoaderCircle size={18} className="animate-spin" />
+                            Connecting to {selectedDevice.name}...
+                        </div>
+                    ) : error ? (
+                        <div className="rounded-lg border border-red-200 bg-red-50 p-4 dark:border-red-900 dark:bg-red-950/30">
+                            <p className="text-sm font-medium text-red-700 dark:text-red-400">
+                                {error}
+                            </p>
+                            {savedResult?.output && (
+                                <pre className="mt-3 overflow-x-auto whitespace-pre-wrap text-xs text-slate-700 dark:text-slate-300">
+                                    {savedResult.output}
+                                </pre>
+                            )}
+                        </div>
+                    ) : savedResult ? (
+                        <div
+                            className={`rounded-lg p-4 ${
+                                savedResult.success
+                                    ? "bg-green-50 dark:bg-green-950/30"
+                                    : "bg-red-50 dark:bg-red-950/30"
+                            }`}
+                        >
+                            <p
+                                className={`text-sm font-semibold ${
+                                    savedResult.success
+                                        ? "text-green-700 dark:text-green-400"
+                                        : "text-red-700 dark:text-red-400"
+                                }`}
+                            >
+                                {savedResult.device} — {savedResult.message}
+                            </p>
+
+                            {savedResult.output && (
+                                <pre className="mt-3 overflow-x-auto whitespace-pre-wrap rounded-lg bg-slate-100 p-3 text-xs text-slate-800 dark:bg-slate-950 dark:text-slate-300">
+                                    {savedResult.output}
+                                </pre>
+                            )}
                         </div>
                     ) : (
-                        <div className="rounded-lg bg-slate-100 p-4 dark:bg-slate-950">
-                            <p className="text-sm font-medium">
-                                {selectedDevice.name} —{" "}
-                                {operations.find(
-                                    (op) => op.id === selectedOperation
-                                )?.title}
-                            </p>
-                            <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                                Ready to execute. Backend integration is coming next.
-                            </p>
+                        <div className="py-8 text-center text-sm text-slate-400">
+                            Select an update operation to get started.
                         </div>
                     )}
                 </div>
