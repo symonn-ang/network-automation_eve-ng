@@ -10,7 +10,6 @@ import {
 } from "lucide-react";
 
 import api from "../api/axios";
-import { devices } from "../data/devices";
 import type { Device } from "../types/device";
 
 type ReadOperation =
@@ -55,11 +54,12 @@ const operations = [
 ];
 
 type ReadProps = {
+  devices: Device[];
   result: ReadResponse | null;
   onResultChange: (result: ReadResponse | null) => void;
 };
 
-export default function Read({ result, onResultChange }: ReadProps) {
+export default function Read({ devices, result, onResultChange }: ReadProps) {
   const [selectedDevice, setSelectedDevice] = useState<Device>(devices[0]);
   const [selectedOperation, setSelectedOperation] =
     useState<ReadOperation | null>(null);

@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+
+import api from "./api/axios";
 
 import Sidebar from "./components/layout/Sidebar";
 import Header from "./components/layout/Header";
@@ -8,6 +10,8 @@ import Read from "./pages/Read";
 import Create from "./pages/Create";
 import Update from "./pages/Update";
 import Delete from "./pages/Delete";
+
+import type { Device } from "./types/device";
 
 import type { ReadResponse } from "./pages/Read";
 import type {
@@ -60,6 +64,39 @@ function App() {
     return localStorage.getItem("theme") === "dark";
   });
 
+  // Stores live device information from the Flask API.
+  const [devices, setDevices] = useState<Device[]>([]);
+  const [devicesLoading, setDevicesLoading] = useState(false);
+  const [devicesError, setDevicesError] = useState("");
+
+  // Fetches the latest device status from Flask.
+  const fetchDevices = useCallback(async () => {
+    setDevicesLoading(true);
+    setDevicesError("");
+
+    try {
+      const response = await api.get<{
+        success: boolean;
+        devices: Device[];
+      }>("/devices");
+
+      setDevices(response.data.devices);
+    } catch (error) {
+      console.error("Failed to fetch devices:", error);
+
+      setDevicesError(
+        "Unable to retrieve device information. Make sure the Flask API is running."
+      );
+    } finally {
+      setDevicesLoading(false);
+    }
+  }, []);
+
+  // Fetch device statuses when the app first loads.
+  useEffect(() => {
+    void fetchDevices();
+  }, [fetchDevices]);
+
   // Stores the most recent Read operation.
   const [lastReadResult, setLastReadResult] =
     useState<ReadResponse | null>(null);
@@ -78,10 +115,11 @@ function App() {
   const [updateResult, setUpdateResult] =
     useState<UpdateResponse | null>(null);
 
-  const [deleteInputs, setDeleteInputs] = 
+  // Stores Delete inputs and results.
+  const [deleteInputs, setDeleteInputs] =
     useState<DeleteInputs>(emptyDeleteInputs);
 
-  const [deleteResult, setDeleteResult] = 
+  const [deleteResult, setDeleteResult] =
     useState<DeleteResponse | null>(null);
 
   useEffect(() => {
@@ -109,11 +147,23 @@ function App() {
 
           <div className="p-5 sm:p-8">
             {activePage === "Overview" ? (
-              <Dashboard onNavigate={setActivePage} />
+              <Dashboard
+                onNavigate={setActivePage}
+                devices={devices}
+                devicesLoading={devicesLoading}
+                devicesError={devicesError}
+                onRefreshDevices={fetchDevices}
+              />
             ) : activePage === "Devices" ? (
-              <Devices />
+              <Devices
+                devices={devices}
+                devicesLoading={devicesLoading}
+                devicesError={devicesError}
+                onRefreshDevices={fetchDevices}
+              />
             ) : activePage === "Read" ? (
               <Read
+                devices={devices}
                 result={lastReadResult}
                 onResultChange={setLastReadResult}
               />
@@ -126,13 +176,15 @@ function App() {
               />
             ) : activePage === "Update" ? (
               <Update
+                devices={devices}
                 savedInputs={updateInputs}
                 onInputsChange={setUpdateInputs}
                 savedResult={updateResult}
                 onResultChange={setUpdateResult}
               />
             ) : activePage === "Delete" ? (
-              <Delete 
+              <Delete
+                devices={devices}
                 savedInputs={deleteInputs}
                 onInputsChange={setDeleteInputs}
                 savedResult={deleteResult}

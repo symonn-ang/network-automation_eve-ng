@@ -10,25 +10,47 @@ import {
   Wifi,
   WifiOff,
 } from "lucide-react";
-
+import api from "../api/axios";
 import StatCard from "../components/dashboard/StatCard";
 import QuickAction from "../components/dashboard/QuickAction";
 import InfoRow from "../components/dashboard/InfoRow";
 import DeviceList from "../components/dashboard/DeviceList";
 import SectionCard from "../components/ui/SectionCard";
 
-import { devices } from "../data/devices";
+import type { Device } from "../types/device";
 
 type DashboardProps = {
   onNavigate: (page: string) => void;
+  devices: Device[];
+  devicesLoading: boolean;
+  devicesError: string;
+  onRefreshDevices: () => void;
 };
 
-export default function Dashboard({ onNavigate }: DashboardProps) {
+export default function Dashboard({
+  onNavigate,
+  devices,
+  devicesLoading,
+  devicesError,
+  onRefreshDevices,
+}: DashboardProps) {
   const totalDevices = devices.length;
+
   const onlineDevices = devices.filter(
     (device) => device.status === "Online"
   ).length;
-  const offlineDevices = totalDevices - onlineDevices;
+
+  const offlineDevices = devices.filter(
+    (device) => device.status === "Offline"
+  ).length;
+
+  const apiStatus = devicesError
+    ? "Unavailable"
+    : devicesLoading
+      ? "Checking..."
+      : devices.length > 0
+        ? "Connected"
+        : "Waiting";
 
   return (
     <div className="mx-auto max-w-7xl space-y-8">
@@ -42,11 +64,41 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
           </p>
         </div>
 
-        <button className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700">
-          <Activity size={17} />
-          Open CLI
-        </button>
+        <div className="flex flex-wrap gap-2">
+          <button
+            onClick={onRefreshDevices}
+            disabled={devicesLoading}
+            className="flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+          >
+            <RefreshCw
+              size={17}
+              className={devicesLoading ? "animate-spin" : ""}
+            />
+            {devicesLoading ? "Checking..." : "Refresh Status"}
+          </button>
+
+          <button
+            onClick={async () => {
+              try {
+                await api.post("/open-cli");
+              } catch (error) {
+                console.error("Unable to open CLI:", error);
+                alert("Unable to open Command Prompt.");
+              }
+            }}
+            className="flex items-center justify-center gap-2 rounded-lg bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white shadow-sm transition hover:bg-blue-700"
+          >
+            <Activity size={17} />
+            Open CLI
+          </button>
+        </div>
       </section>
+
+      {devicesError && (
+        <div className="rounded-lg border border-rose-200 bg-rose-50 p-3 text-sm text-rose-700 dark:border-rose-900 dark:bg-rose-950 dark:text-rose-300">
+          {devicesError}
+        </div>
+      )}
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <StatCard
@@ -59,24 +111,24 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
 
         <StatCard
           title="Online Devices"
-          value={String(onlineDevices)}
-          detail="Reachable devices"
+          value={devicesLoading && devices.length === 0 ? "..." : String(onlineDevices)}
+          detail="Reachable via SSH"
           icon={<Wifi size={20} />}
           iconStyle="bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400"
         />
 
         <StatCard
           title="Offline Devices"
-          value={String(offlineDevices)}
-          detail="Unreachable devices"
+          value={devicesLoading && devices.length === 0 ? "..." : String(offlineDevices)}
+          detail="Not reachable via SSH"
           icon={<WifiOff size={20} />}
           iconStyle="bg-rose-50 text-rose-600 dark:bg-rose-950 dark:text-rose-400"
         />
 
         <StatCard
           title="Automation Status"
-          value="Ready"
-          detail="Backend connection pending"
+          value={apiStatus}
+          detail="Flask backend API"
           icon={<Activity size={20} />}
           iconStyle="bg-violet-50 text-violet-600 dark:bg-violet-950 dark:text-violet-400"
         />
@@ -144,11 +196,18 @@ export default function Dashboard({ onNavigate }: DashboardProps) {
             <InfoRow label="Environment" value="EVE-NG Community" />
             <InfoRow label="Automation" value="Python + Netmiko" />
             <InfoRow label="Frontend" value="React + TypeScript" />
-            <InfoRow label="Backend API" value="Not connected yet" />
+            <InfoRow label="Backend API" value={apiStatus} />
 
-            <div className="flex items-center gap-2 rounded-lg bg-amber-50 p-3 text-xs text-amber-700 dark:bg-amber-950 dark:text-amber-300">
+            <div
+              className={`flex items-center gap-2 rounded-lg p-3 text-xs ${devicesError
+                  ? "bg-rose-50 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                  : "bg-emerald-50 text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300"
+                }`}
+            >
               <ShieldCheck size={16} />
-              Device status is currently sample data.
+              {devicesError
+                ? "Unable to retrieve live device status."
+                : "Device status is checked through SSH."}
             </div>
           </div>
         </SectionCard>

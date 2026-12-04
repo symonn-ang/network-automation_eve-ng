@@ -8,7 +8,6 @@ import {
 import { isAxiosError } from "axios";
 
 import api from "../api/axios";
-import { devices } from "../data/devices";
 import type { Device } from "../types/device";
 
 type UpdateOperation = "loopback" | "interface";
@@ -32,6 +31,7 @@ export type UpdateInputs = {
 };
 
 type UpdateProps = {
+    devices: Device[];
     savedInputs: UpdateInputs;
     onInputsChange: (inputs: UpdateInputs) => void;
     savedResult: UpdateResponse | null;
@@ -54,6 +54,7 @@ const operations = [
 ];
 
 export default function Update({
+    devices,
     savedInputs,
     onInputsChange,
     savedResult,

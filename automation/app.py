@@ -2,10 +2,16 @@ from pathlib import Path
 import ipaddress
 import re
 import yaml
+import subprocess
 from flask import Flask, jsonify, request
 from flask_cors import CORS
+from netmiko.exceptions import (
+    NetmikoAuthenticationException,
+    NetmikoTimeoutException,
+)
 
 from crud import (
+    connect_device,
     read_interface_status,
     read_routing_table,
     read_vlan_database,
@@ -45,21 +51,65 @@ def health():
     return jsonify({"success": True, "message": "Network Automation API is running!"})
 
 
+
 @app.route("/api/devices", methods=["GET"])
 def get_devices():
     devices = load_devices()
+    device_statuses = []
 
-    safe_devices = [
-        {
+    for device in devices:
+        connection = None
+        status = "Offline"
+
+        try:
+            # using a copy to modify the original YAML inventory.
+            connection_details = {
+                **device,
+                "conn_timeout": 5,
+                "auth_timeout": 5,
+                "banner_timeout": 5,
+            }
+
+            connection = connect_device(connection_details)
+            status = "Online"
+
+        except NetmikoTimeoutException:
+            app.logger.warning(
+                "SSH connection timed out for %s (%s)",
+                device["name"],
+                device["host"],
+            )
+
+        except NetmikoAuthenticationException:
+            app.logger.warning(
+                "SSH authentication failed for %s (%s)",
+                device["name"],
+                device["host"],
+            )
+
+        except Exception:
+            app.logger.exception(
+                "Could not check SSH status for %s",
+                device["name"],
+            )
+
+        finally:
+            if connection:
+                connection.disconnect()
+
+        device_statuses.append({
             "name": device["name"],
             "ip": device["host"],
             "type": device["device_type"],
             "role": device["role"],
-        }
-        for device in devices
-    ]
+            "status": status,
+        })
 
-    return jsonify({"success": True, "devices": safe_devices})
+    return jsonify({
+        "success": True,
+        "devices": device_statuses,
+    })
+
 
 
 @app.route("/api/read", methods=["POST"])
@@ -460,6 +510,28 @@ def delete_operation():
             "message": "An unexpected error occurred while executing the Delete operation."
         }), 500
 
+@app.route("/api/open-cli", methods=["POST"])
+def open_cli():
+    try:
+        subprocess.Popen(
+            ["cmd.exe", "/C", "python main.py & prompt #$G"],
+            cwd=r"C:\wizard\NetProj\automation",
+            creationflags=subprocess.CREATE_NEW_CONSOLE
+        )
 
+        return jsonify({
+            "success": True,
+            "message": "Command Prompt opened successfully."
+        })
+
+    except Exception:
+        app.logger.exception("Failed to open Command Prompt")
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to open Command Prompt."
+        }), 500
+        
+        
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5000, debug=True)

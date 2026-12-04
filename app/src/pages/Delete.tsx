@@ -8,7 +8,6 @@ import {
 import { isAxiosError } from "axios";
 
 import api from "../api/axios";
-import { devices } from "../data/devices";
 import type { Device } from "../types/device";
 
 export type DeleteOperation = "loopback" | "static-route";
@@ -31,6 +30,7 @@ export type DeleteResponse = {
 };
 
 type DeleteProps = {
+    devices: Device[];
     savedInputs: DeleteInputs;
     onInputsChange: (inputs: DeleteInputs) => void;
     savedResult: DeleteResponse | null;
@@ -53,6 +53,7 @@ const operations = [
 ];
 
 export default function Delete({
+    devices,
     savedInputs,
     onInputsChange,
     savedResult,
