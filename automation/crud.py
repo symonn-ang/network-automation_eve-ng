@@ -10,8 +10,9 @@ from netmiko.exceptions import (
 
 def connect_device(device):
     """Connect to a device using details from the YAML inventory."""
-    connection_details = {key: value for key, value in device.items() if key != "name"}
-
+    connection_details = {
+        key: value for key, value in device.items() if key not in ("name", "role")
+    }
     return ConnectHandler(**connection_details)
 
 
@@ -100,6 +101,7 @@ def backup_running_config(device):
         if connection:
             connection.disconnect()
 
+
 def create_loopback(device, loopback_number, ip_address, subnet_mask):
     """Create a Loopback interface, save it, and verify it."""
     connection = None
@@ -156,6 +158,7 @@ def create_loopback(device, loopback_number, ip_address, subnet_mask):
         if connection:
             connection.disconnect()
 
+
 def create_static_route(device, network, subnet_mask, next_hop):
     """Create a static route, save it, and verify it."""
     connection = None
@@ -204,6 +207,7 @@ def create_static_route(device, network, subnet_mask, next_hop):
     finally:
         if connection:
             connection.disconnect()
+
 
 def update_loopback_ip(device, loopback_number, ip_address, subnet_mask):
     """Update a Loopback IP address, save it, and verify it."""
@@ -303,6 +307,7 @@ def update_interface_state(device, interface_name, state):
         if connection:
             connection.disconnect()
 
+
 def delete_loopback(device, loopback_number):
     """Delete a Loopback interface, save, and verify."""
     connection = None
@@ -322,9 +327,7 @@ def delete_loopback(device, loopback_number):
             print(f"{interface_name} does not exist on {device['name']}.")
             return
 
-        connection.send_config_set([
-            f"no interface {interface_name}"
-        ])
+        connection.send_config_set([f"no interface {interface_name}"])
 
         connection.save_config()
 
@@ -366,9 +369,7 @@ def delete_static_route(device, network, subnet_mask, next_hop):
 
         connection = connect_device(device)
 
-        route_command = (
-            f"ip route {network} {subnet_mask} {next_hop}"
-        )
+        route_command = f"ip route {network} {subnet_mask} {next_hop}"
 
         # Check whether the exact route exists in the configuration.
         existing = connection.send_command(
@@ -379,9 +380,7 @@ def delete_static_route(device, network, subnet_mask, next_hop):
             print(f"Static route does not exist on {device['name']}.")
             return
 
-        connection.send_config_set([
-            f"no {route_command}"
-        ])
+        connection.send_config_set([f"no {route_command}"])
 
         connection.save_config()
 

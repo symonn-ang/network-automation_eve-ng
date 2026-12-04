@@ -1,0 +1,40 @@
+
+# Python virtual environments
+automation/netauto-env/
+automation/.venv/
+.venv/
+
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Device credentials
+automation/devices.yaml
+
+# Configuration backups
+automation/backups/
+
+# Node.js dependencies
+app/node_modules/
+
+# Build output
+app/dist/
+
+# Vite cache
+app/.vite/
+
+# Logs
+*.log
+npm-debug.log*
+
+# VS Code
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db

@@ -75,16 +75,19 @@ def read_menu(devices):
                     read_routing_table(device)
 
             case "3":
-                # VLAN database is relevant to S1, not R1 or R2.
-                switch = next(
-                    (device for device in devices if device["name"] == "S1"),
-                    None,
-                )
+                switches = [
+                    device for device in devices
+                    if device.get("role") == "switch"
+                ]
 
-                if switch:
+                if not switches:
+                    print("No switches found in the device inventory.")
+                    continue
+
+                selected_switches = choose_devices(switches)
+
+                for switch in selected_switches:
                     read_vlan_database(switch)
-                else:
-                    print("S1 was not found in the device inventory.")
 
             case "4":
                 selected_devices = choose_devices(devices)
@@ -97,6 +100,7 @@ def read_menu(devices):
 
             case _:
                 print("Invalid menu option. Try again.")
+
 
 def create_menu(devices):
     """Display and handle Create operations."""
@@ -155,6 +159,7 @@ def create_menu(devices):
             case _:
                 print("Invalid menu option. Try again.")
 
+
 def update_menu(devices):
     """Display and handle Update operations."""
     while True:
@@ -172,9 +177,7 @@ def update_menu(devices):
                 if not selected_devices:
                     continue
 
-                loopback_number = input(
-                    "Enter Loopback number to update: "
-                ).strip()
+                loopback_number = input("Enter Loopback number to update: ").strip()
 
                 if not loopback_number.isdigit():
                     print("Loopback number must be a number.")
@@ -228,6 +231,7 @@ def update_menu(devices):
             case _:
                 print("Invalid menu option. Try again.")
 
+
 def delete_menu(devices):
     """Display and handle Delete operations."""
     while True:
@@ -245,9 +249,7 @@ def delete_menu(devices):
                 if not selected_devices:
                     continue
 
-                loopback_number = input(
-                    "Enter Loopback number to delete: "
-                ).strip()
+                loopback_number = input("Enter Loopback number to delete: ").strip()
 
                 if not loopback_number.isdigit():
                     print("Loopback number must be a number.")
@@ -279,6 +281,7 @@ def delete_menu(devices):
 
             case _:
                 print("Invalid menu option. Try again.")
+
 
 def main():
     devices = load_devices()
