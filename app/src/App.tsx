@@ -1,3 +1,4 @@
+
 import { useEffect, useState } from "react";
 
 import Sidebar from "./components/layout/Sidebar";
@@ -9,11 +10,18 @@ import Create from "./pages/Create";
 import Update from "./pages/Update";
 import Delete from "./pages/Delete";
 
+import type { ReadResponse } from "./pages/Read";
+
 function App() {
   const [activePage, setActivePage] = useState("Overview");
+
   const [darkMode, setDarkMode] = useState(() => {
     return localStorage.getItem("theme") === "dark";
   });
+
+  // Stores the most recent successful Read operation.
+  const [lastReadResult, setLastReadResult] =
+    useState<ReadResponse | null>(null);
 
   useEffect(() => {
     localStorage.setItem("theme", darkMode ? "dark" : "light");
@@ -44,7 +52,10 @@ function App() {
             ) : activePage === "Devices" ? (
               <Devices />
             ) : activePage === "Read" ? (
-              <Read />
+              <Read
+                result={lastReadResult}
+                onResultChange={setLastReadResult}
+              />
             ) : activePage === "Create" ? (
               <Create />
             ) : activePage === "Update" ? (

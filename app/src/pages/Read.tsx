@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from "react";
+import { isAxiosError } from "axios";
 import {
   Network,
   Route,
   Layers,
   FileText,
   Play,
+  LoaderCircle,
 } from "lucide-react";
 
+import api from "../api/axios";
 import { devices } from "../data/devices";
 import type { Device } from "../types/device";
 
@@ -15,6 +18,14 @@ type ReadOperation =
   | "routing"
   | "vlans"
   | "backup";
+
+export type ReadResponse = {
+  success: boolean;
+  device: string;
+  operation: string;
+  output: string;
+  message?: string;
+};
 
 const operations = [
   {
@@ -43,16 +54,25 @@ const operations = [
   },
 ];
 
-export default function Read() {
+type ReadProps = {
+  result: ReadResponse | null;
+  onResultChange: (result: ReadResponse | null) => void;
+};
+
+export default function Read({ result, onResultChange }: ReadProps) {
   const [selectedDevice, setSelectedDevice] = useState<Device>(devices[0]);
   const [selectedOperation, setSelectedOperation] =
     useState<ReadOperation | null>(null);
 
+  // const [result, setResult] = useState<ReadResponse | null>(null);
+  const [error, setError] = useState("");
+  const [loading, setLoading] = useState(false);
+
   const isSwitch = selectedDevice.role === "switch";
 
-  // Reference for detecting clicks outside the operation area
   const operationRef = useRef<HTMLDivElement>(null);
 
+  // Detect clicks outside the operation area.
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
@@ -63,20 +83,47 @@ export default function Read() {
       }
     };
 
-    document.addEventListener("mousedown", handleClickOutside);
+    document.addEventListener("click", handleClickOutside);
 
     return () => {
-      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("click", handleClickOutside);
     };
   }, []);
 
-  const handleRead = () => {
-    if (!selectedOperation) return;
+  // Execute Read operation through Flask.
+  const handleRead = async () => {
+    if (!selectedOperation || loading) return;
 
-    // We'll connect this to the Flask API later.
-    console.log(
-      `Read operation: ${selectedOperation} on ${selectedDevice.name}`
-    );
+    const deviceName = selectedDevice.name;
+    const operation = selectedOperation;
+
+    setLoading(true);
+    setError("");
+    onResultChange(null);
+
+    try {
+      const response = await api.post<ReadResponse>("/read", {
+        device: deviceName,
+        operation: operation,
+      });
+
+      onResultChange(response.data);
+
+    } catch (err: unknown) {
+      console.error("Read operation failed:", err);
+
+      if (isAxiosError<{ message?: string }>(err)) {
+        setError(
+          err.response?.data?.message ||
+          err.message ||
+          "Unable to communicate with the Flask API."
+        );
+      } else {
+        setError("An unexpected error occurred.");
+      }
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -107,6 +154,8 @@ export default function Read() {
             if (device) {
               setSelectedDevice(device);
               setSelectedOperation(null);
+              onResultChange(null);
+              setError("");
             }
           }}
           className="mt-4 w-full max-w-sm rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-blue-500 dark:border-slate-700 dark:bg-slate-800"
@@ -132,28 +181,32 @@ export default function Read() {
           <div className="grid gap-4 sm:grid-cols-2">
             {operations.map((operation) => {
               const Icon = operation.icon;
-              const isSelected = selectedOperation === operation.id;
+              const isSelected =
+                selectedOperation === operation.id;
+
               const isDisabled =
                 operation.id === "vlans" && !isSwitch;
 
               return (
                 <button
                   key={operation.id}
-                  disabled={isDisabled}
-                  onClick={() =>
+                  disabled={isDisabled || loading}
+                  onClick={() => {
                     setSelectedOperation((current) =>
-                      current === operation.id ? null : operation.id
-                    )
-                  }
-                  className={`cursor-pointer rounded-xl border p-5 text-left transition ${
-                    isSelected
-                      ? "border-blue-500 bg-blue-50 dark:border-blue-500 dark:bg-blue-950/40"
-                      : "border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800"
-                  } ${
-                    isDisabled
+                      current === operation.id
+                        ? null
+                        : operation.id
+                    );
+                    onResultChange(null);
+                    setError("");
+                  }}
+                  className={`cursor-pointer rounded-xl border p-5 text-left transition ${isSelected
+                    ? "border-blue-500 bg-blue-50 dark:border-blue-500 dark:bg-blue-950/40"
+                    : "border-slate-200 bg-white hover:bg-slate-50 dark:border-slate-800 dark:bg-slate-900 dark:hover:bg-slate-800"
+                    } ${isDisabled
                       ? "cursor-not-allowed opacity-40"
                       : ""
-                  }`}
+                    }`}
                 >
                   <div className="flex items-start gap-3">
                     <div className="rounded-lg bg-blue-100 p-2 text-blue-600 dark:bg-blue-950 dark:text-blue-400">
@@ -180,18 +233,23 @@ export default function Read() {
             })}
           </div>
         </section>
-      </div>
 
-      {/* Execute button */}
-      <div className="flex justify-end">
-        <button
-          onClick={handleRead}
-          disabled={!selectedOperation}
-          className="flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
-        >
-          <Play size={16} />
-          Run Read Operation
-        </button>
+        {/* Execute button */}
+        <div className="mt-6 flex justify-end">
+          <button
+            onClick={handleRead}
+            disabled={!selectedOperation || loading}
+            className="flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            {loading ? (
+              <LoaderCircle size={16} className="animate-spin" />
+            ) : (
+              <Play size={16} />
+            )}
+
+            {loading ? "Executing..." : "Run Read Operation"}
+          </button>
+        </div>
       </div>
 
       {/* Results panel */}
@@ -204,21 +262,51 @@ export default function Read() {
         </div>
 
         <div className="p-5">
-          {!selectedOperation ? (
+
+          {/* Initial state */}
+          {!result && !error && !loading && (
             <div className="py-8 text-center text-sm text-slate-400">
               Select a read operation to get started.
             </div>
-          ) : (
-            <div className="rounded-lg bg-slate-100 p-4 dark:bg-slate-950">
-              <p className="text-sm font-medium">
-                {selectedDevice.name} —{" "}
-                {operations.find(
-                  (op) => op.id === selectedOperation
-                )?.title}
+          )}
+
+          {/* Loading state */}
+          {loading && (
+            <div className="flex items-center justify-center gap-3 py-8 text-sm text-blue-600 dark:text-blue-400">
+              <LoaderCircle size={20} className="animate-spin" />
+              Connecting to {selectedDevice.name}...
+            </div>
+          )}
+
+          {/* Error state */}
+          {error && (
+            <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-400">
+              <p className="font-semibold">
+                Operation Failed
               </p>
-              <p className="mt-2 text-sm text-slate-500 dark:text-slate-400">
-                Ready to execute. Backend integration is coming next.
-              </p>
+              <p className="mt-1">{error}</p>
+            </div>
+          )}
+
+          {/* Successful result */}
+          {result && !loading && (
+            <div className="space-y-3">
+              <div>
+                <p className="text-sm font-medium">
+                  {result.device} —{" "}
+                  {operations.find(
+                    (op) => op.id === result.operation
+                  )?.title}
+                </p>
+
+                <p className="mt-1 text-xs text-green-600 dark:text-green-400">
+                  Operation completed successfully.
+                </p>
+              </div>
+
+              <pre className="max-h-[500px] overflow-auto whitespace-pre-wrap break-words rounded-lg bg-slate-100 p-4 font-mono text-xs leading-relaxed text-slate-800 dark:bg-slate-950 dark:text-slate-200">
+                {result.output}
+              </pre>
             </div>
           )}
         </div>

@@ -85,6 +85,7 @@ def backup_running_config(device):
         backup_path.write_text(output, encoding="utf-8")
 
         print(f"Backup saved: {backup_path}")
+        return str(backup_path)
 
     except NetmikoTimeoutException as error:
         print(f"Connection timed out: {device['name']}")
