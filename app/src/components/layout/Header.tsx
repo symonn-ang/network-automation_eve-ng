@@ -21,13 +21,13 @@ export default function Header({
       </div>
 
       <div className="flex items-center gap-3">
-        <div className="hidden items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-400 dark:border-slate-700 sm:flex">
+        {/* <div className="hidden items-center gap-2 rounded-lg border border-slate-200 px-3 py-2 text-sm text-slate-400 dark:border-slate-700 sm:flex">
           <Search size={16} />
           Search
           <span className="rounded border border-slate-200 px-1.5 text-xs dark:border-slate-700">
             Ctrl K
           </span>
-        </div>
+        </div>   */}
 
         <button
           onClick={onToggleTheme}
@@ -38,9 +38,9 @@ export default function Header({
           {darkMode ? <Sun size={18} /> : <Moon size={18} />}
         </button>
 
-        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-700">
+        {/* <div className="flex h-9 w-9 items-center justify-center rounded-full bg-blue-100 text-sm font-bold text-blue-700">
           NA
-        </div>
+        </div> */}
       </div>
     </header>
   );
