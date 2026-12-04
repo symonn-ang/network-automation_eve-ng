@@ -1,4 +1,3 @@
-
 # Python virtual environments
 automation/netauto-env/
 automation/.venv/
@@ -16,7 +15,7 @@ __pycache__/
 # Device credentials
 automation/devices.yaml
 
-# Configuration backups
+# Configuration backups, ignore initial commit see it as example
 automation/backups/
 
 # Node.js dependencies
