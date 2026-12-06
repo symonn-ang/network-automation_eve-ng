@@ -10,6 +10,7 @@ import Read from "./pages/Read";
 import Create from "./pages/Create";
 import Update from "./pages/Update";
 import Delete from "./pages/Delete";
+import SshTerminal from "./pages/SshTerminal";
 
 import type { Device } from "./types/device";
 
@@ -190,6 +191,8 @@ function App() {
                 savedResult={deleteResult}
                 onResultChange={setDeleteResult}
               />
+            ) : activePage === "SshTerminal" ? (
+              <SshTerminal devices={devices} />
             ) : (
               <div className="mx-auto max-w-7xl rounded-xl border border-slate-200 bg-white p-8 dark:border-slate-800 dark:bg-slate-900">
                 <h1 className="text-xl font-bold">{activePage}</h1>

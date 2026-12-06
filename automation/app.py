@@ -531,7 +531,85 @@ def open_cli():
             "success": False,
             "message": "Unable to open Command Prompt."
         }), 500
-        
+
+
+@app.route("/api/ssh/connect", methods=["POST"])
+def ssh_connect():
+    data = request.get_json(silent=True) or {}
+
+    device_name = data.get("device")
+
+    if not device_name:
+        return jsonify({
+            "success": False,
+            "message": "Please select a device."
+        }), 400
+
+    device = find_device(device_name)
+
+    if not device:
+        return jsonify({
+            "success": False,
+            "message": f"Device '{device_name}' was not found."
+        }), 404
+
+    host = device.get("host", "")
+    username = device.get("username", "")
+    role = device.get("role", "")
+
+    # Validate inventory values before building the command.
+    try:
+        ipaddress.IPv4Address(host)
+    except ipaddress.AddressValueError:
+        return jsonify({
+            "success": False,
+            "message": "Invalid device IP address in inventory."
+        }), 400
+
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", username):
+        return jsonify({
+            "success": False,
+            "message": "Invalid SSH username in inventory."
+        }), 400
+
+    if role not in ("router", "switch"):
+        return jsonify({
+            "success": False,
+            "message": "Unsupported device role."
+        }), 400
+
+    try:
+        ssh_options = (
+            "ssh "
+            "-o KexAlgorithms=+diffie-hellman-group14-sha1 "
+            "-o HostKeyAlgorithms=+ssh-rsa "
+        )
+
+        # The EVE-NG switch requires an additional MAC algorithm.
+        if role == "switch":
+            ssh_options += "-o MACs=+hmac-sha1 "
+
+        ssh_command = f"{ssh_options}{username}@{host}"
+
+        subprocess.Popen(
+            ["cmd.exe", "/C", ssh_command],
+            cwd=str(Path(__file__).parent),
+            creationflags=subprocess.CREATE_NEW_CONSOLE
+        )
+
+        return jsonify({
+            "success": True,
+            "message": f"SSH terminal opened for {device_name}."
+        })
+
+    except Exception:
+        app.logger.exception("Failed to open SSH terminal")
+
+        return jsonify({
+            "success": False,
+            "message": "Unable to open SSH terminal."
+        }), 500
+
         
 if __name__ == "__main__":
     app.run(host="127.0.0.1", port=5000, debug=True)
