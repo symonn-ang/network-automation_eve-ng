@@ -170,6 +170,7 @@ function App() {
               />
             ) : activePage === "Create" ? (
               <Create
+                devices={devices}
                 savedInputs={createInputs}
                 onInputsChange={setCreateInputs}
                 savedResult={createResult}

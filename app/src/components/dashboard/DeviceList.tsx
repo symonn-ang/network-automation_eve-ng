@@ -26,7 +26,7 @@ export default function DeviceList({
       className="xl:col-span-2"
     >
       <div className="divide-y divide-slate-100 dark:divide-slate-800">
-        {devices.map((device) => (
+        {devices.slice(0, 4).map((device) => (
           <div
             key={device.name}
             className="flex flex-col justify-between gap-3 px-5 py-4 sm:flex-row sm:items-center"

@@ -8,7 +8,6 @@ import {
 import { isAxiosError } from "axios";
 
 import api from "../api/axios";
-import { devices } from "../data/devices";
 import type { Device } from "../types/device";
 
 type CreateOperation = "loopback" | "static-route";
@@ -33,6 +32,7 @@ export type CreateInputs = {
 };
 
 type CreateProps = {
+    devices: Device[]
     savedInputs: CreateInputs;
     onInputsChange: (inputs: CreateInputs) => void;
     savedResult: CreateResponse | null;
@@ -55,13 +55,14 @@ const operations = [
 ];
 
 export default function Create({
+    devices,
     savedInputs,
     onInputsChange,
     savedResult,
     onResultChange,
 }: CreateProps) {
-    const [selectedDevice, setSelectedDevice] = useState<Device>(
-        devices.find((d) => d.name === savedInputs.device) || devices[0]
+    const [selectedDevice, setSelectedDevice] = useState<Device | null>(
+        () => devices.find((d) => d.name === savedInputs.device) || devices[0] || null
     );
 
     const [selectedOperation, setSelectedOperation] =
@@ -85,10 +86,26 @@ export default function Create({
 
     const operationRef = useRef<HTMLDivElement>(null);
 
+    useEffect(() => {
+        if (devices.length === 0) return;
+
+        const matchingDevice = devices.find(
+            (d) => d.name === selectedDevice?.name
+        );
+
+        if (!matchingDevice) {
+            const savedDevice = devices.find(
+                (d) => d.name === savedInputs.device
+            );
+
+            setSelectedDevice(savedDevice || devices[0]);
+        }
+    }, [devices, selectedDevice?.name, savedInputs.device]);
+
     // Save input values whenever they change.
     useEffect(() => {
         onInputsChange({
-            device: selectedDevice.name,
+            device: selectedDevice?.name ?? savedInputs.device,
             operation: selectedOperation,
             loopbackNumber,
             loopbackIp,
@@ -129,7 +146,7 @@ export default function Create({
 
     // Send the selected Create operation to Flask.
     const handleCreate = async () => {
-        if (!selectedOperation || loading) return;
+        if (!selectedDevice || !selectedOperation || loading) return;
 
         let payload: Record<string, string> = {
             device: selectedDevice.name,
@@ -221,7 +238,7 @@ export default function Create({
                 </p>
 
                 <select
-                    value={selectedDevice.name}
+                    value={selectedDevice?.name ?? ""}
                     disabled={loading}
                     onChange={(e) => {
                         const device = devices.find(
@@ -417,7 +434,7 @@ export default function Create({
                         event.stopPropagation();
                         handleCreate();
                     }}
-                    disabled={!selectedOperation || loading}
+                    disabled={!selectedDevice || !selectedOperation || loading}
                     className="flex cursor-pointer items-center gap-2 rounded-lg bg-blue-600 px-5 py-2.5 text-sm font-medium text-white transition hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-50"
                 >
                     {loading ? (
@@ -452,7 +469,7 @@ export default function Create({
                     {loading && (
                         <div className="flex items-center justify-center gap-3 py-8 text-sm text-blue-600 dark:text-blue-400">
                             <LoaderCircle size={20} className="animate-spin" />
-                            Connecting to {selectedDevice.name}...
+                            Connecting to {selectedDevice?.name ?? ""}...
                         </div>
                     )}
 
