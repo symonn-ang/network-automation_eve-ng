@@ -1,5 +1,6 @@
 import type { Device } from "../types/device";
 
+// ignore dis file
 // will replace later with info returned by flask
 export const devices: Device[] = [
   {

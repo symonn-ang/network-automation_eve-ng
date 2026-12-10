@@ -34,7 +34,7 @@ export default function Sidebar({
           <Network size={22} />
         </div>
         <div>
-          <h1 className="text-lg font-bold tracking-tight">NetAuto</h1>
+          <h1 className="text-lg font-bold tracking-tight">Net102</h1>
           <p className="text-xs text-slate-500 dark:text-slate-400">
             Network Automation
           </p>
